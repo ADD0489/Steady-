@@ -1,0 +1,16 @@
+{
+  "name": "Steady (Aaron view)",
+  "short_name": "Steady Aaron",
+  "description": "A simple daily tracker for a 12-week lifestyle plan.",
+  "start_url": "./aaron.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f4f8f7",
+  "theme_color": "#16302e",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
