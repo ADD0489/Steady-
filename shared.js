@@ -28,6 +28,8 @@ ST.info = function (s) {
   var w = Math.floor(n / 7) + 1, wk = P.weeks[w - 1];
   return { state: 'in', n: n + 1, week: w, phase: wk.phase, steps: wk.steps, session: P.days[s] || null };
 };
+/* weights for the journey come from plan.md (start, phase one aim, goal); the Sheet's Config tab is only a fallback */
+ST.jn = function (cfg, k) { var j = P.journey, m = { start_weight_kg: 'start', phase1_target_low_kg: 'low', phase1_target_high_kg: 'high', goal_kg: 'goal' }; return j && j[m[k]] != null ? j[m[k]] : ST.num(cfg[k]); };
 ST.checkin = function (s) { for (var i = 0; i < P.checkins.length; i++) if (P.checkins[i].date === s) return P.checkins[i]; return null; };
 ST.weekDates = function (w) { var a = []; for (var i = 0; i < 7; i++) a.push(ST.add(P.weeks[w - 1].start, i)); return a; };
 ST.plannedSession = function (s) { var d = P.days[s]; return !!d && (d.kind === 'strength' || d.kind === 'run'); };
@@ -113,6 +115,62 @@ ST.num = function (v) { return v === '' || v == null || isNaN(+v) ? null : +v; }
 ST.venue = function () { try { return localStorage.getItem('steady.venue') === 'home' ? 'home' : 'gym'; } catch (e) { return 'gym'; } };
 ST.setVenue = function (v) { try { localStorage.setItem('steady.venue', v === 'home' ? 'home' : 'gym'); } catch (e) {} };
 
+/* ---------- adjusted daily target (numbers come from activity_adjustments in the JSON, via plan.js) ----------
+   Rules, exactly as implemented:
+   1. Start from the base target for that day's plan: strength day 1,800 kcal, run day 1,750 kcal, rest day 1,600 kcal.
+      A day with both a strength session and a run starts at 1,800. (Aaron, 9 Dec: day-based targets.)
+   2. Strength session planned that day, marked "Didn't do it": minus 150.
+   3. Run planned that day, marked "Didn't do it": minus 60 per planned km, rounded to the nearest 10 kcal.
+   4. Steps: minus about 33 kcal per 1,000 steps short of that day's minimum (100 per 3,000), rounded to the nearest 10 kcal.
+      No step cut until steps are logged.
+   5. Nothing chosen counts as neither done nor missed while the day is still on. Once the day is over (the date is before
+      today), a planned item with no choice counts as missed.
+   6. Runs count toward steps, so on a day when the run is missed only the LARGER of the run cut and the step cut applies
+      (a tie applies the run cut). On a strength day both cuts apply.
+   7. Never below the floor (1,600). If the cuts would go lower, stop at the floor.
+   The choice is the day's `training` field: Y = Done, N = Didn't do it, blank = not chosen. */
+/* day-based base target (Aaron, 9 Dec): strength 1,800, run 1,750, rest 1,600; both strength and a run: 1,800 */
+ST.DAY_BASE = { strength: 1800, run: 1750, rest: 1600 };
+ST.dayType = function (d) {
+  var s = P.days[d]; if (!s) return 'rest';
+  if (s.kind === 'strength') return 'strength';
+  if (s.kind === 'run') return 'run';
+  return 'rest';
+};
+ST.dayBase = function (d) { return ST.DAY_BASE[ST.dayType(d)]; };
+ST.dayTypeName = function (d) { var t = ST.dayType(d); return t === 'strength' ? 'strength day' : t === 'run' ? 'run day' : 'rest day'; };
+ST.round10 = function (x) { return Math.round(x / 10) * 10; };
+ST.fmtK = function (n) { return Math.round(n).toLocaleString('en-NZ'); };
+ST.adjust = function (d, rec, today) {
+  var A = P.activity && P.activity.adj; if (!A) return null;
+  var info = ST.info(d); if (info.state !== 'in') return null;
+  rec = rec || {};
+  var base = ST.dayBase(d), floor = A.daily_floor_kcal, s = info.session, over = d < today, min = info.steps;
+  var steps = ST.num(rec.steps), stepsLogged = steps != null, pending = [];
+  var missed = !!s && (rec.training === 'N' || (over && rec.training !== 'Y'));
+  var itemCut = 0, itemWhy = '';
+  if (s && missed) {
+    if (s.kind === 'run') { itemCut = ST.round10(s.run.km * A.missed_run.kcal_cut_per_planned_km); itemWhy = s.run.km.toFixed(1) + ' km run skipped'; }
+    else { itemCut = A.missed_strength_session.kcal_cut; itemWhy = 'strength skipped'; }
+  } else if (s && !over && rec.training !== 'Y') pending.push('session');
+  var short = stepsLogged ? Math.max(0, min - steps) : 0, stepCut = stepsLogged ? ST.round10(short / A.steps_shortfall.steps * A.steps_shortfall.kcal_cut) : 0;
+  if (!stepsLogged) pending.push('steps');
+  var cuts = [], overlap = false;
+  var stepItem = stepCut > 0 ? { kcal: stepCut, why: 'steps ' + ST.fmtK(short) + ' short', kind: 'steps' } : null;
+  var sessItem = itemCut > 0 ? { kcal: itemCut, why: itemWhy, kind: s.kind } : null;
+  if (sessItem && s.kind === 'run' && stepItem) { overlap = true; cuts.push(stepItem.kcal > sessItem.kcal ? stepItem : sessItem); }
+  else { if (sessItem) cuts.push(sessItem); if (stepItem) cuts.push(stepItem); }
+  var raw = cuts.reduce(function (a, c) { return a + c.kcal; }, 0), target = Math.max(floor, base - raw);
+  return { dayType: ST.dayType(d), base: base, floor: floor, target: target, cuts: cuts, rawCut: raw, floored: base - raw < floor, atFloor: target <= floor, pending: pending, stepsLogged: stepsLogged, short: short, min: min, overlap: overlap, missed: missed, over: over, stepCut: stepCut, itemCut: itemCut };
+};
+/* plain-words line, shared by Today and Aaron's view, e.g. "150 less, strength skipped" */
+ST.adjustWhy = function (a) {
+  if (!a.cuts.length) return '';
+  var t = ST.fmtK(a.rawCut) + ' less, ' + a.cuts.map(function (c) { return c.why; }).join(' and ');
+  if (a.floored) t += '; stopped at the ' + ST.fmtK(a.floor) + ' floor';
+  return t;
+};
+
 /* ---------- runs: a run is one entry {n:'Run', km, t, s, r, l} inside the day's session_json ---------- */
 ST.parseKm = function (v) { v = String(v == null ? '' : v).trim().replace(',', '.'); if (!/^\d{0,2}(\.\d{0,2})?$/.test(v) || v === '' || v === '.') return null; var k = parseFloat(v); return k > 0 && k <= 60 ? k : null; };
 ST.parseTime = function (v) {
@@ -184,7 +242,7 @@ ST.series = function (D, kind, field) {
   return Object.keys(D[kind]).sort().filter(function (s) { return ST.num(D[kind][s][field]) != null; }).map(function (s) { return { date: s, v: +D[kind][s][field] }; });
 };
 
-/* ---------- chart: tiny inline SVG line chart over the 12 weeks ---------- */
+/* ---------- chart: tiny inline SVG line chart over the plan weeks ---------- */
 ST.chart = function (pts, o) {
   o = o || {};
   var W = 340, H = 170, L = 34, R = 10, T = 12, B = 24;
@@ -199,7 +257,7 @@ ST.chart = function (pts, o) {
   var g = '';
   var step = hi - lo <= 6 ? 1 : (hi - lo <= 12 ? 2 : 5);
   for (var t = Math.ceil(lo / step) * step; t <= hi; t += step) g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(t) + '" y2="' + Y(t) + '" class="grid"/><text x="' + (L - 5) + '" y="' + (Y(t) + 4) + '" class="ax" text-anchor="end">' + t + '</text>';
-  [0, 4, 8, 12].forEach(function (w) { var xx = L + (w * 7 - x0) / (x1 - x0) * (W - L - R); g += '<text x="' + xx + '" y="' + (H - 6) + '" class="ax" text-anchor="' + (w === 12 ? 'end' : 'middle') + '">' + (w ? 'Wk ' + w : 'Start') + '</text>'; });
+  [0, 5, 10, 15].forEach(function (w) { var xx = L + (w * 7 - x0) / (x1 - x0) * (W - L - R); g += '<text x="' + xx + '" y="' + (H - 6) + '" class="ax" text-anchor="' + (w === 15 ? 'end' : 'middle') + '">' + (w ? 'Wk ' + w : 'Start') + '</text>'; });
   var band = o.band ? '<rect x="' + L + '" y="' + Y(o.band[1]) + '" width="' + (W - L - R) + '" height="' + Math.max(2, Y(o.band[0]) - Y(o.band[1])) + '" class="band"/>' : '';
   var line = pts.length > 1 ? '<polyline class="ln" points="' + pts.map(function (p) { return X(p.date).toFixed(1) + ',' + Y(p.v).toFixed(1); }).join(' ') + '"/>' : '';
   var dots = pts.map(function (p) { return '<circle cx="' + X(p.date).toFixed(1) + '" cy="' + Y(p.v).toFixed(1) + '" r="4" class="dot"/>'; }).join('');

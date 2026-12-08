@@ -78,6 +78,21 @@ function viewCountdown() {
     '<div class="card"><h2>Three meals a day</h2><p class="small muted" style="margin:0">Have a look at the Meals tab to see what is on the menu.</p></div>';
 }
 
+function targetCard(d, rec) {
+  var a = ST.adjust(d, rec, TODAY); if (!a) return '';
+  var A = P.activity.adj, h = '<div class="card target" id="targetcard"><h2>' + (d === TODAY ? 'Today' : ST.label(d)) + ': ' + ST.fmtK(a.target) + ' kcal</h2>';
+  if (a.cuts.length) h += '<p class="small" style="margin:0"><b>' + esc(ST.adjustWhy(a)) + '</b></p>';
+  else h += '<p class="small" style="margin:0">' + (a.pending.indexOf('steps') >= 0 ? 'Your usual target. It updates when you log your steps.' : 'No cuts, you are on track.') + '</p>';
+  if (!a.cuts.length || a.pending.length) {
+    if (a.pending.indexOf('session') >= 0) h += '<p class="tiny muted" style="margin:4px 0 0">Nothing comes off for your session until you tap Didn\'t do it, or the day is over.</p>';
+  } else if (a.pending.indexOf('session') >= 0) h += '';
+  if (a.cuts.length && a.pending.indexOf('steps') >= 0) h += '<p class="tiny muted" style="margin:4px 0 0">Steps are not logged yet, so there is no step cut yet.</p>';
+  if (a.overlap) h += '<p class="tiny muted" style="margin:4px 0 0">Runs count toward steps, so only the bigger of the run cut and the step cut is used.</p>';
+  if (a.atFloor && a.cuts.length) h += '<p class="small" style="margin:6px 0 0;color:var(--teal2)"><b>Stop at ' + ST.fmtK(a.floor) + ', add a walk tomorrow.</b></p>';
+  if (a.cuts.length) h += '<p class="small" style="margin:6px 0 0">Trim in this order: ' + esc(A.trim_order.join(', then ')) + '. Keep protein the same.</p>';
+  h += '<details><summary>How this is worked out</summary><ul class="clean small"><li>Start at the target for the day: 1,800 kcal on a strength day, 1,750 on a run day and 1,600 on a rest day. This is a ' + ST.dayTypeName(d) + ', so start at ' + ST.fmtK(a.base) + '.</li><li>Strength session you did not do: ' + A.missed_strength_session.kcal_cut + ' less.</li><li>Run you did not do: ' + A.missed_run.kcal_cut_per_planned_km + ' less for every planned km.</li><li>Steps short of today\'s minimum: about 33 less for every 1,000 steps short, rounded to the nearest 10.</li><li>If you skip a run, only the bigger of the run cut and the step cut counts, because runs count toward your steps.</li><li>Never below ' + ST.fmtK(a.floor) + '. If the cuts would go lower, stop at ' + ST.fmtK(a.floor) + ' and add a walk tomorrow.</li><li>Nothing is taken off while Done or Didn\'t do it is not chosen. When the day is over, a planned session or run with no choice counts as skipped.</li></ul></details></div>';
+  return h;
+}
 function viewToday() {
   var r = range();
   if (TODAY < r.min) return viewCountdown();
@@ -91,11 +106,11 @@ function viewToday() {
     return h + checkinCard(cur);
   }
   if (info.state === 'after') {
-    h += '<div class="card hero"><h1>Phase one done</h1><p class="small" style="margin:6px 0 0">You made it to the end of the 12 weeks. Same habits from here keep you heading to your goal. Have a look at your Progress.</p></div>';
+    h += '<div class="card hero"><h1>Phase one done</h1><p class="small" style="margin:6px 0 0">You made it to the end of the 15 weeks. Same habits from here keep you heading to your goal. Have a look at your Progress.</p></div>';
     return h;
   }
   h += '<div class="msg" id="msg">' + esc(dayMessage(cur, info, rec)) + '</div>';
-  h += sessionCard(cur, info, rec) + mealsCard(rec) + numbersCard(info, rec);
+  h += sessionCard(cur, info, rec) + targetCard(cur, rec) + mealsCard(rec) + numbersCard(info, rec);
   h += '<div class="card"><div class="row"><div><h2 style="margin:0">Treat day?</h2><div class="small muted">One a week, no guilt.</div></div></div><div style="margin-top:8px">' + seg('treat', rec.treat, 'Yes, treat day', 'Not today') + '</div></div>';
   h += checkinCard(cur);
   return h;
@@ -129,7 +144,7 @@ function sessionCard(d, info, rec) {
       if (run.circuit) h += '<div class="small muted">Optional light circuit afterwards:</div><ul class="clean small" style="margin-bottom:10px">' + run.segs.filter(function (g) { return g.circuit; }).map(function (g) { return segLi(Object.assign({}, g, { name: g.name.replace('Optional circuit: ', '') })); }).join('') + '</ul>';
     }
   }
-  h += seg('train', rec.training, run && run.test ? 'Did it' : 'Done', 'Not today');
+  h += '<div class="small" style="font-weight:700;margin:0 0 4px">Did you do it?</div>' + seg('train', rec.training, 'Done', 'Didn\'t do it');
   if (rec.training === 'Y') {
     var log = ST.session(rec);
     if (s.kind === 'run') {
@@ -189,7 +204,7 @@ function checkinCard(d) {
   for (var i = 1; i <= 5; i++) h += '<button type="button" class="y' + (+w.energy === i ? ' on' : '') + '" data-act="energy" data-v="' + i + '">' + i + '</button>';
   h += '</div><label class="f" style="margin-top:10px">Notes (optional)<input type="text" id="ci-note" maxlength="140" value="' + esc(w.note || '') + '"></label>';
   h += '<div id="ci-msg" class="small" style="color:var(--teal2);font-weight:600">' + (ST.num(w.weight) != null ? esc(weighMessage(d, +w.weight)) : '') + '</div>';
-  if (ci.n > 0) h += '<p class="tiny muted" style="margin:6px 0 0">' + (ci.waist ? 'Waist is every 2 weeks, this is one of those weeks.' : 'Waist is next week.') + '</p>';
+  if (ci.n > 0) h += '<p class="tiny muted" style="margin:6px 0 0">' + (ci.waist ? 'Waist is every 2 weeks, this is one of those weeks.' : (ci.n >= P.meta.weeks ? 'Waist was measured last week, no need today.' : 'Waist is next week.')) + '</p>';
   return h + '</div>';
 }
 
@@ -231,6 +246,12 @@ function viewMeals() {
     h += '<div class="card"><h2>' + m[1] + '</h2>' + (P.meals[m[0]] || []).map(function (o, oi) { return mealOpt(o, mi === 0 && oi === 0); }).join('') + '</div>';
   });
   if (P.dayAdds) h += '<div class="card"><h2>How the day adds up</h2><table class="adds"><tr><th></th><th>kcal</th><th>Protein</th></tr>' + P.dayAdds.rows.map(function (r, i) { return '<tr' + (/total/i.test(r[0]) ? ' class="tt"' : '') + '><td>' + esc(r[0]) + '</td><td>' + esc(r[1]) + '</td><td>' + esc(r[2]) + '</td></tr>'; }).join('') + '</table>' + (P.dayAdds.note ? '<p class="small muted" style="margin:8px 0 0">' + esc(P.dayAdds.note) + '</p>' : '') + '</div>';
+  if (P.activity) {
+    var ac = P.activity;
+    h += '<div class="card" id="activity"><h2>Activity keeps your deficit going</h2><p class="small">' + esc(ac.intro) + '</p><ul class="clean small">' + ac.bullets.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>';
+    h += '<div class="lbl small" style="font-weight:800;margin-top:8px">Low-activity day table</div>' + ac.rows.map(function (r) { return '<div class="ey"><div class="top2"><span class="f">' + esc(r[0]) + '</span><b>' + esc(r[1]) + '</b></div>' + (r[2] ? '<div class="sw">Trim: ' + esc(r[2]) + '</div>' : '') + '</div>'; }).join('');
+    h += (ac.foot ? '<p class="small muted" style="margin:8px 0 0">' + esc(ac.foot) + '</p>' : '') + (ac.reminder ? '<p class="small" style="margin:8px 0 0;padding:8px;background:var(--teal-bg);border-radius:10px"><b>' + esc(ac.reminder) + '</b></p>' : '') + '</div>';
+  }
   if (P.optionalSnack) h += '<div class="card"><h2>Hungry between meals?</h2><p class="small" style="margin:0">Have ' + esc(P.optionalSnack) + '. Not needed, just fine.</p></div>';
   if (P.eye) {
     h += '<div class="card" id="eye"><h2>Calorie eye-opener</h2><p class="small muted" style="margin:0 0 6px">' + esc(P.eye.intro) + '</p>';
@@ -249,7 +270,7 @@ function viewMeals() {
 function viewProgress() {
   var st = ST.streaks(S, TODAY), info = ST.info(TODAY > ST.end ? ST.end : (TODAY < ST.start ? ST.start : TODAY));
   var n = Math.max(0, Math.min(P.meta.weeks * 7, ST.diff(TODAY, ST.start) + 1)), wk = info.week || 1;
-  var wsum = ST.weekStats(S, Math.min(wk, 12), TODAY);
+  var wsum = ST.weekStats(S, Math.min(wk, P.meta.weeks), TODAY);
   var h = '<div class="card hero"><div class="row"><h1>Your journey</h1><span class="small">Day ' + n + ' of ' + (P.meta.weeks * 7) + '</span></div><div class="bar" style="background:rgba(255,255,255,.3)"><i style="width:' + Math.round(n / (P.meta.weeks * 7) * 100) + '%;background:#fff"></i></div></div>';
   h += '<div class="chips"><div class="chip"><b>' + st.checkin + '</b><span>days checked in</span></div><div class="chip"><b>' + st.onPlan + '</b><span>days on plan in a row</span></div><div class="chip"><b>' + wsum.sessionsDone + '/' + (wsum.sessionsPlanned || 3) + '</b><span>sessions this week</span></div></div>';
   var rl = ST.runs(S), longest = 0, totalKm = 0, bestPace = null; rl.forEach(function (x) { if (x.km) { totalKm += x.km; if (x.km > longest) longest = x.km; } if (x.pace && (bestPace == null || x.pace < bestPace)) bestPace = x.pace; });
@@ -258,14 +279,14 @@ function viewProgress() {
     (rl.length ? '<table style="margin-top:8px"><tr><th>Run</th><th>km</th><th>Time</th><th>Pace</th></tr>' + rl.slice(-5).reverse().map(function (x) { return '<tr><td>' + ST.label(x.date) + '</td><td>' + (x.km == null ? '-' : fmtKm(x.km)) + '</td><td>' + (x.sec == null ? '-' : ST.fmtTime(x.sec)) + '</td><td>' + (x.pace == null ? '-' : ST.fmtPace(x.pace).replace(' min/km', '')) + '</td></tr>'; }).join('') + '</table><p class="tiny muted" style="margin:4px 0 0">Pace is min/km.</p>' : '<p class="small muted" style="margin:8px 0 0">Your runs show up here once you log them.</p>') +
     (P.runGoal ? '<p class="small muted" style="margin:8px 0 0">' + esc(P.runGoal) + '</p>' : '') + '</div>';
   if (st.bestOnPlan > 1) h += '<p class="tiny muted" style="margin:-4px 0 10px;text-align:center">Your best run so far: ' + st.bestOnPlan + ' days on plan.</p>';
-  var wt = ST.series(S, 'weekly', 'weight'), sw = cfgN('start_weight_kg'), lo = cfgN('phase1_target_low_kg'), hi = cfgN('phase1_target_high_kg'), goal = cfgN('goal_kg');
+  var wt = ST.series(S, 'weekly', 'weight'), sw = ST.jn(S.cfg, 'start_weight_kg'), lo = ST.jn(S.cfg, 'phase1_target_low_kg'), hi = ST.jn(S.cfg, 'phase1_target_high_kg'), goal = ST.jn(S.cfg, 'goal_kg');
   var pts = wt.slice(); if (sw != null && !S.weekly[ST.add(ST.start, -1)]) pts.unshift({ date: ST.add(ST.start, -1), v: sw });
-  h += '<div class="card"><h2>Weight</h2>' + ST.chart(pts, { band: lo != null && hi != null ? [lo, hi] : null, goal: goal, label: 'Weight over the 12 weeks' });
+  h += '<div class="card"><h2>Weight</h2>' + ST.chart(pts, { band: lo != null && hi != null ? [lo, hi] : null, goal: goal, label: 'Weight over the 15 weeks' });
   if (pts.length) { var first = pts[0].v, last = pts[pts.length - 1].v; h += '<div class="row" style="margin-top:6px"><div><b style="font-size:22px">' + fmtKg(last) + ' kg</b><div class="tiny muted">latest</div></div>' + (pts.length > 1 ? '<div style="text-align:right"><b style="font-size:22px">' + (last <= first ? '' : '+') + fmtKg(last - first) + ' kg</b><div class="tiny muted">since the start</div></div>' : '') + '</div>'; }
   if (lo != null && hi != null) h += '<p class="small muted" style="margin:8px 0 0">Phase one aim: about ' + lo + ' to ' + hi + ' kg by ' + ST.label(ST.end) + (goal != null ? '. Long-term goal: ' + goal + ' kg.' : '.') + ' The shaded band is that aim. Look at the trend over 3 to 4 weeks, not single days.</p>';
   h += '</div>';
   var wa = ST.series(S, 'waist', 'waist');
-  h += '<div class="card"><h2>Waist</h2>' + (wa.length ? ST.chart(wa, { label: 'Waist over the 12 weeks' }) + '<div class="small muted">Latest ' + fmtKg(wa[wa.length - 1].v) + ' cm' + (wa.length > 1 ? ', ' + (wa[wa.length - 1].v <= wa[0].v ? 'down ' : 'up ') + fmtKg(Math.abs(wa[wa.length - 1].v - wa[0].v)) + ' cm since the first measure' : '') + '</div>' : '<div class="small muted">Measured every 2 weeks. Your first one shows up here.</div>') + '</div>';
+  h += '<div class="card"><h2>Waist</h2>' + (wa.length ? ST.chart(wa, { label: 'Waist over the 15 weeks' }) + '<div class="small muted">Latest ' + fmtKg(wa[wa.length - 1].v) + ' cm' + (wa.length > 1 ? ', ' + (wa[wa.length - 1].v <= wa[0].v ? 'down ' : 'up ') + fmtKg(Math.abs(wa[wa.length - 1].v - wa[0].v)) + ' cm since the first measure' : '') + '</div>' : '<div class="small muted">Measured every 2 weeks. Your first one shows up here.</div>') + '</div>';
   h += '<div class="card"><h2>Add a weigh-in or measure</h2><p class="small muted" style="margin-top:0">For today, if you missed your check-in.</p><label class="f">Weight (kg)<input type="number" inputmode="decimal" step="0.1" id="q-weight"></label><label class="f">Waist (cm)<input type="number" inputmode="decimal" step="0.5" id="q-waist"></label><button class="btn block" data-act="qadd">Save</button></div>';
   h += '<div class="card"><h2>Look after yourself</h2><p class="small" style="margin:0">' + esc(P.safety) + '</p></div>';
   var pend = ST.pending(db);
@@ -278,7 +299,7 @@ function viewProgress() {
 function codeForm() { return '<div style="margin-top:10px"><label class="f">Setup code<input type="text" id="code-in" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Paste the code here"></label><button class="btn block" data-act="codesave">Connect</button><div id="code-err" class="err"></div></div>'; }
 
 function viewSetup() {
-  return '<div class="setup"><div class="card hero"><h1>Welcome to Steady</h1><p class="small" style="margin:6px 0 0">Your 12-week plan, one day at a time. Tick things off, log your steps and see your streaks grow.</p></div>' +
+  return '<div class="setup"><div class="card hero"><h1>Welcome to Steady</h1><p class="small" style="margin:6px 0 0">Your 15-week plan, one day at a time. Tick things off, log your steps and see your streaks grow.</p></div>' +
     '<div class="card"><h2>One quick step</h2><p class="small muted" style="margin-top:0">Paste the setup code you were sent. It connects this app so your entries are saved and shared with your dad.</p>' + codeForm() +
     '<button class="btn alt block" style="margin-top:10px" data-act="paste">Paste from clipboard</button>' +
     '<button class="btn alt block" style="margin-top:10px" data-act="skip">Skip for now</button><p class="tiny muted">You can add the code later in Progress.</p></div></div>';
@@ -360,7 +381,7 @@ root.addEventListener('input', function (e) {
 });
 root.addEventListener('change', function (e) {
   var t = e.target, id = t.id;
-  if (id === 'steps') { var v = ST.num(t.value); patch(cur, { steps: v == null ? '' : Math.max(0, Math.round(v)) }); refreshMsg(); }
+  if (id === 'steps') { var v = ST.num(t.value); patch(cur, { steps: v == null ? '' : Math.max(0, Math.round(v)) }); refreshMsg(); refreshTarget(); }
   else if (id === 'run-km' || id === 'run-t') saveRun();
   else if (t.dataset.ex != null) {
     var rec = day(cur), log = ST.session(rec), i = +t.dataset.ex; if (!log[i]) return; log[i][t.dataset.f] = t.value.slice(0, 80); patch(cur, { session_json: JSON.stringify(log) });
@@ -377,6 +398,7 @@ function saveRun() {
   if (el) el.textContent = (km && !kmOk) || (t && !tOk) ? 'Check the numbers: distance like 3.2, time like 22:10' : (p != null ? 'Pace ' + ST.fmtPace(p) : 'Your pace shows here');
   refreshMsg();
 }
+function refreshTarget() { var el = document.getElementById('targetcard'); if (el) { var tmp = document.createElement('div'); tmp.innerHTML = targetCard(cur, day(cur)); if (tmp.firstChild) el.replaceWith(tmp.firstChild); } }
 function refreshMsg() { var m = document.getElementById('msg'); if (m) m.textContent = dayMessage(cur, ST.info(cur), day(cur)); }
 function saveCheckin() {
   var ci = ST.checkin(cur); if (!ci) return;

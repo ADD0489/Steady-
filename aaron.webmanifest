@@ -1,7 +1,7 @@
 {
   "name": "Steady (Aaron view)",
   "short_name": "Steady Aaron",
-  "description": "A simple daily tracker for a 12-week lifestyle plan.",
+  "description": "A simple daily tracker for a 15-week lifestyle plan.",
   "start_url": "./aaron.html",
   "scope": "./",
   "display": "standalone",

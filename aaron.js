@@ -8,7 +8,7 @@ function yn(v) { return v === 'Y' ? '<b style="color:var(--teal2)">Y</b>' : v ==
 
 function view() {
   if (!S.conn) return '<div class="setup"><div class="card hero"><h1>Steady, Aaron view</h1><p class="small" style="margin:6px 0 0">Read only. Paste your view code to connect.</p></div><div class="card"><label class="f">View code<input type="text" id="code-in" autocapitalize="off" autocorrect="off" spellcheck="false"></label><button class="btn block" data-act="save">Connect</button><div class="err" id="err"></div></div></div>';
-  var D = S, ii = ST.info(TODAY > ST.end ? ST.end : TODAY), cw = ii.state === 'in' ? ii.week : (ii.state === 'after' ? 12 : 1);
+  var D = S, ii = ST.info(TODAY > ST.end ? ST.end : TODAY), cw = ii.state === 'in' ? ii.week : (ii.state === 'after' ? P.meta.weeks : 1);
   if (week == null) week = cw;
   var st = ST.weekStats(D, week, TODAY), sk = ST.streaks(D, TODAY), h = '';
   h += '<div class="top"><span class="brand">Steady, Aaron view</span><button class="btn alt sm" data-act="refresh">' + (busy ? 'Updating' : 'Refresh') + '</button></div>';
@@ -25,7 +25,7 @@ function view() {
   h += '<div class="card"><div class="datebar" style="margin:0 0 6px"><button class="nav" data-act="wprev"' + (week <= 1 ? ' disabled' : '') + '>&#8249;</button><div class="t"><b style="font-size:17px">Week ' + week + ' summary</b><span class="small muted">' + ST.label(wk.start) + ' to ' + ST.label(wk.end) + '</span></div><button class="nav" data-act="wnext"' + (week >= 12 ? ' disabled' : '') + '>&#8250;</button></div>';
   h += '<table><tr><td>Days logged</td><td><b>' + st.logged + ' of ' + st.days + '</b></td></tr><tr><td>Days with all 3 meals on plan</td><td><b>' + st.onPlan + '</b></td></tr><tr><td>Run distance (plan ' + fmt(st.runKmPlanned, 1) + ' km)</td><td><b>' + fmt(st.runKm, 1) + ' km</b></td></tr><tr><td>Sessions done</td><td><b>' + st.sessionsDone + ' of ' + st.sessionsPlanned + '</b></td></tr><tr><td>Average steps (minimum ' + wk.steps.toLocaleString('en-NZ') + ')</td><td><b>' + fmt(st.stepsAvg) + '</b></td></tr><tr><td>Days at step minimum</td><td><b>' + st.stepGoalDays + '</b></td></tr><tr><td>Average water (glasses)</td><td><b>' + fmt(st.waterAvg, 1) + '</b></td></tr><tr><td>Average sleep (hours)</td><td><b>' + fmt(st.sleepAvg, 1) + '</b></td></tr><tr><td>Treat days</td><td><b>' + st.treats + '</b></td></tr><tr><td>Weigh-in</td><td><b>' + (st.weight == null ? '-' : fmt(st.weight, 1) + ' kg') + '</b></td></tr></table></div>';
   /* weight and waist */
-  var sw = ST.num(S.cfg.start_weight_kg), lo = ST.num(S.cfg.phase1_target_low_kg), hi = ST.num(S.cfg.phase1_target_high_kg), goal = ST.num(S.cfg.goal_kg);
+  var sw = ST.jn(S.cfg, 'start_weight_kg'), lo = ST.jn(S.cfg, 'phase1_target_low_kg'), hi = ST.jn(S.cfg, 'phase1_target_high_kg'), goal = ST.jn(S.cfg, 'goal_kg');
   var wt = ST.series(D, 'weekly', 'weight'), pts = wt.slice(); if (sw != null && !D.weekly[ST.add(ST.start, -1)]) pts.unshift({ date: ST.add(ST.start, -1), v: sw });
   h += '<div class="card"><h2>Weight trend</h2>' + ST.chart(pts, { band: lo != null && hi != null ? [lo, hi] : null, goal: goal, label: 'Weight' });
   if (pts.length) h += '<div class="small muted" style="margin-top:6px">Latest ' + fmt(pts[pts.length - 1].v, 1) + ' kg' + (pts.length > 1 ? ', ' + (pts[pts.length - 1].v <= pts[0].v ? 'down ' : 'up ') + fmt(Math.abs(pts[pts.length - 1].v - pts[0].v), 1) + ' kg since the start' : '') + (lo != null ? '. Phase one aim ' + lo + ' to ' + hi + ' kg.' : '') + '</div>';
@@ -41,12 +41,14 @@ function view() {
     var info = ST.info(d), tr = P.days[d] ? yn(r.training) : '<span class="muted">rest</span>';
     h += '<tr><td>' + ST.label(d).replace(/^\w+ /, '') + (r.treat === 'Y' ? ' *' : '') + '</td><td>' + (ST.num(r.steps) == null ? '-' : (+r.steps).toLocaleString('en-NZ')) + '</td><td>' + yn(r.breakfast) + '</td><td>' + yn(r.lunch) + '</td><td>' + yn(r.dinner) + '</td><td>' + tr + '</td><td>' + fmt(ST.num(r.water)) + '</td><td>' + fmt(ST.num(r.sleep), 1) + '</td></tr>';
     var log = r.training === 'Y' ? ST.session(r) : [];
+    var adj = ST.adjust(d, r, TODAY);
+    if (adj) { var why = adj.cuts.length ? ST.adjustWhy(adj) : (adj.stepsLogged ? 'no cuts' : 'steps not logged yet'), sess = P.days[d] ? (r.training === 'Y' ? 'done' : r.training === 'N' ? 'skipped' : (adj.over ? 'no answer, counted as skipped' : 'not marked yet')) : ''; h += '<tr><td colspan="8" style="text-align:left;font-size:12px;padding-bottom:2px"><b>Target ' + ST.fmtK(adj.target) + ' kcal</b> <span style="color:var(--mut)">(' + esc(ST.dayTypeName(d) + ', starts at ' + ST.fmtK(adj.base) + (why ? '; ' + why : '')) + (sess && !adj.cuts.length ? '; session ' + sess : '') + (adj.overlap ? '; run and steps overlap, bigger cut used' : '') + ')</span></td></tr>'; }
     if (log.length) h += '<tr><td colspan="8" style="text-align:left;font-size:12px;color:var(--mut);padding-bottom:8px">' + (log[0] && log[0].v === 'home' ? 'Home session: ' : '') + log.map(function (e) { return esc(ST.fmtLog(e)); }).join('; ') + '</td></tr>';
   });
   h += '</table><p class="tiny muted">B L D meals on plan, T training, Wtr glasses, Slp hours. * treat day. Y yes, n not this time.</p></div>';
   /* all weeks */
   h += '<div class="card"><h2>All weeks</h2><table><tr><th>Wk</th><th>Sess</th><th>On plan</th><th>Avg steps</th><th>Kg</th></tr>';
-  for (var w = 1; w <= 12; w++) { if (ST.diff(P.weeks[w - 1].start, TODAY) > 0) break; var x = ST.weekStats(D, w, TODAY); h += '<tr><td>' + w + '</td><td>' + x.sessionsDone + '/' + x.sessionsPlanned + '</td><td>' + x.onPlan + '/' + x.days + '</td><td>' + fmt(x.stepsAvg) + '</td><td>' + (x.weight == null ? '-' : fmt(x.weight, 1)) + '</td></tr>'; }
+  for (var w = 1; w <= P.meta.weeks; w++) { if (ST.diff(P.weeks[w - 1].start, TODAY) > 0) break; var x = ST.weekStats(D, w, TODAY); h += '<tr><td>' + w + '</td><td>' + x.sessionsDone + '/' + x.sessionsPlanned + '</td><td>' + x.onPlan + '/' + x.days + '</td><td>' + fmt(x.stepsAvg) + '</td><td>' + (x.weight == null ? '-' : fmt(x.weight, 1)) + '</td></tr>'; }
   h += '</table></div>';
   h += '<p class="tiny muted" style="text-align:center"><button class="btn alt sm" data-act="reset">Disconnect this phone</button></p>';
   return h;

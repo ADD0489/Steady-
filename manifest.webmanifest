@@ -1,7 +1,7 @@
 {
-  "name": "Steady: 12-week plan",
+  "name": "Steady: 15-week plan",
   "short_name": "Steady",
-  "description": "A simple daily tracker for a 12-week lifestyle plan.",
+  "description": "A simple daily tracker for a 15-week lifestyle plan.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
