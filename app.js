@@ -37,6 +37,7 @@ function seg(act, val, yes, no) {
   return '<div class="seg" role="group"><button type="button" class="y' + (val === 'Y' ? ' on' : '') + '" data-act="' + act + '" data-v="Y" aria-pressed="' + (val === 'Y') + '">' + yes + '</button>' +
     '<button type="button" class="n' + (val === 'N' ? ' on' : '') + '" data-act="' + act + '" data-v="N" aria-pressed="' + (val === 'N') + '">' + no + '</button></div>';
 }
+function fmtKm(v) { return (Math.round(v * 10) / 10).toFixed(1); }
 function fmtKg(v) { return (Math.round(v * 10) / 10).toFixed(1); }
 
 /* ---------- gentle messages ---------- */
@@ -47,7 +48,8 @@ function dayMessage(d, info, rec) {
   if (ST.num(rec.steps) != null) done++;
   if (ST.num(rec.water) != null) done++;
   if (ST.num(rec.sleep) != null) done++;
-  var all = ST.allMeals(rec), trained = rec.training === 'Y';
+  var all = ST.allMeals(rec), trained = rec.training === 'Y', ru = ST.runOf(rec);
+  if (ru && ru.km != null && ru.sec != null) return info.session && info.session.run && info.session.run.test ? 'You did the 5 km test. Whatever the time, that is a huge win.' : 'Run logged, ' + ru.km + ' km at ' + ST.fmtPace(ru.pace) + '. Nice work.';
   if (!ST.hasData(rec)) {
     var hello = ['Hey, good to see you. Here is today.', 'New day, fresh start. Small steps count.', 'You showed up, that is the hardest bit.', 'Today is just three meals, some steps and a good sleep. You have got this.'];
     return hello[ST.diff(d, ST.start) % hello.length < 0 ? 0 : ST.diff(d, ST.start) % hello.length];
@@ -99,21 +101,55 @@ function viewToday() {
   return h;
 }
 
+function homeKitText() {
+  var k = P.gym.kit.slice(), i = k.findIndex(function (x) { return x.indexOf('Olympic bar') === 0; });
+  if (i >= 0 && k[i + 1] && k[i + 1].indexOf('plates') === 0) k.splice(i, 2, k[i] + ' with ' + k[i + 1]);
+  return k.join(', ');
+}
+function exLi(e) { return '<li><b>' + esc(e.name) + '</b>: ' + esc(e.sets) + ' x ' + esc(e.reps) + ', ' + esc(e.load) + (e.rest && e.rest !== 'none' ? ', rest ' + esc(e.rest) : '') + '</li>'; }
+function segLi(g) { var simple = g.sets === '1' && g.reps === '1'; return '<li><b>' + esc(g.name) + '</b>: ' + (simple ? esc(g.pace) : esc(g.sets) + ' x ' + esc(g.reps) + ', ' + esc(g.pace) + (g.rest && g.rest !== 'none' ? ', rest ' + esc(g.rest) : '')) + '</li>'; }
+function finLine(f) { return '<li><b>Finisher (' + esc(f.minutes) + ' min): ' + esc(f.name.replace(/^Finisher: /, '')) + '</b>: ' + esc(f.detail) + '</li>'; }
 function sessionCard(d, info, rec) {
   var s = info.session;
-  if (!s) return '<div class="card"><h2>Rest day</h2><p class="small muted" style="margin:0">No session today. Just your steps and a good sleep. Rest is part of the plan.</p></div>';
-  var opt = s.kind === 'optional', h = '<div class="card"><div class="row"><h2 style="margin:0">' + (opt ? 'Optional: ' : '') + esc(opt ? s.title.replace(/^Optional /, '') : s.title) + '</h2>' + (s.note ? '<span class="pill sun">' + esc(s.note) + '</span>' : '') + '</div>';
-  h += '<div class="small muted" style="margin:2px 0 8px">' + (s.kind === 'strength' ? '20 to 30 minutes. Stop each set feeling you could do 2 or 3 more.' : 'Easy pace, you should be able to chat.') + '</div>';
-  if (rec.training !== 'Y') h += '<ul class="clean small" style="margin-bottom:10px">' + s.ex.map(function (e) { return '<li><b>' + esc(e.name) + '</b>: ' + esc(e.sets) + ' x ' + esc(e.reps) + ', ' + esc(e.load) + (e.rest && e.rest !== 'none' ? ', rest ' + esc(e.rest) : '') + '</li>'; }).join('') + '</ul>';
-  h += seg('train', rec.training, opt ? 'Did it' : 'Done', opt ? 'Skipped' : 'Not today');
+  var minLine = '<p class="small muted center" style="margin:0 0 8px">Step minimum today: <b>' + info.steps.toLocaleString('en-NZ') + '</b>. Runs and training steps count.</p>';
+  if (!s) return minLine + '<div class="card"><h2>Rest day</h2><p class="small muted" style="margin:0">No session today. Rest is part of the plan, and it helps you get stronger. Your step minimum of ' + info.steps.toLocaleString('en-NZ') + ' still applies, so an easy walk is perfect.</p></div>';
+  var run = s.run, h = minLine + '<div class="card"><div class="row"><h2 style="margin:0">' + esc(run && run.test ? '5 km test run' : s.title) + '</h2>' + (s.note ? '<span class="pill sun">' + esc(s.note) + '</span>' : '') + '</div>';
+  if (run && run.test) h += '<p class="small" style="margin:6px 0 4px"><b>Test day.</b> Start easy, hold an even pace, and finish strong. Walking a bit is fine, finishing is the win.</p>';
+  var log0 = rec.training === 'Y' ? ST.session(rec) : [], venue = s.kind === 'strength' ? (rec.training === 'Y' ? (log0[0] && log0[0].v === 'home' ? 'home' : 'gym') : ST.venue()) : '';
+  var vEx = venue === 'home' && s.home ? s.home.ex : s.ex, vFin = venue === 'home' && s.home ? s.home.fin : s.fin;
+  if (s.kind === 'strength') {
+    if (rec.training !== 'Y') h += '<div class="seg venue" role="group" aria-label="Where are you training"><button type="button" class="y' + (venue === 'gym' ? ' on' : '') + '" data-act="venue" data-v="gym" aria-pressed="' + (venue === 'gym') + '">Gym</button><button type="button" class="y' + (venue === 'home' ? ' on' : '') + '" data-act="venue" data-v="home" aria-pressed="' + (venue === 'home') + '">Home</button></div>';
+    else h += '<div class="small muted" style="margin:0 0 6px">Logged as a ' + (venue === 'home' ? 'home' : 'Club Waipa gym') + ' session.</div>';
+    h += '<div class="small muted" style="margin:6px 0 8px">' + (venue === 'home' ? 'Home version, using ' + esc(homeKitText()) + '.' + (P.gym.homeRule ? '<br>' + esc(P.gym.homeRule) : '') : 'At Club Waipa gym. Start at the low end of each weight range and stop each set with 2 or 3 reps left in the tank.') + '</div>';
+  } else h += '<div class="small muted" style="margin:2px 0 8px">Easy pace, you should be able to chat.</div>';
+  {
+    if (s.kind === 'strength') { if (rec.training !== 'Y') h += '<ul class="clean small" style="margin-bottom:10px">' + vEx.map(exLi).join('') + (vFin ? finLine(vFin) : '') + '</ul>'; }
+    else {
+      h += '<ul class="clean small" style="margin-bottom:6px">' + run.segs.filter(function (g) { return !g.circuit; }).map(segLi).join('') + '</ul>';
+      if (run.circuit) h += '<div class="small muted">Optional light circuit afterwards:</div><ul class="clean small" style="margin-bottom:10px">' + run.segs.filter(function (g) { return g.circuit; }).map(function (g) { return segLi(Object.assign({}, g, { name: g.name.replace('Optional circuit: ', '') })); }).join('') + '</ul>';
+    }
+  }
+  h += seg('train', rec.training, run && run.test ? 'Did it' : 'Done', 'Not today');
   if (rec.training === 'Y') {
     var log = ST.session(rec);
-    h += '<p class="small muted" style="margin:10px 0 2px">Filled in from the plan. Change anything you did differently.</p>';
-    h += log.map(function (e, i) { return '<div class="ex"><div class="nm">' + esc(e.n) + '</div><div class="pl">Plan: ' + esc(s.ex[i] ? s.ex[i].sets + ' x ' + s.ex[i].reps + ', ' + s.ex[i].load : '') + '</div><div class="grid3">' +
-      '<label class="f">Sets<input type="text" inputmode="numeric" data-ex="' + i + '" data-f="s" value="' + esc(e.s) + '"></label>' +
-      '<label class="f">Reps<input type="text" data-ex="' + i + '" data-f="r" value="' + esc(e.r) + '"></label>' +
-      '<label class="f">Weight or time<input type="text" data-ex="' + i + '" data-f="l" value="' + esc(e.l) + '"></label></div></div>'; }).join('');
+    if (s.kind === 'run') {
+      var ri = ST.runIdx(log), re = ri >= 0 ? log[ri] : { km: '', t: '' }, pace = ST.pace(re.km, re.t);
+      h += '<p class="small muted" style="margin:10px 0 6px">Log your run. Distance in km, time as mm:ss.</p><div class="grid2">' +
+        '<label class="f">Distance (km)<input type="text" inputmode="decimal" id="run-km" maxlength="5" placeholder="' + esc(run.km.toFixed(1)) + '" value="' + esc(re.km) + '"></label>' +
+        '<label class="f">Time (mm:ss)<input type="text" inputmode="text" id="run-t" maxlength="8" placeholder="e.g. 22:10" value="' + esc(re.t) + '"></label></div>' +
+        '<div class="pace" id="pace">' + (pace != null ? 'Pace ' + esc(ST.fmtPace(pace)) : 'Your pace shows here') + '</div>';
+      if (run.circuit) { var circ = log.some(function (e) { return e.n === 'Optional circuit'; }); h += '<button type="button" class="btn ' + (circ ? '' : 'alt ') + 'block" style="margin-top:10px" data-act="circuit" data-v="' + (circ ? 'N' : 'Y') + '" aria-pressed="' + circ + '">' + (circ ? 'Light circuit done (tap to undo)' : 'I also did the light circuit') + '</button>'; }
+    } else {
+      h += '<p class="small muted" style="margin:10px 0 2px">Filled in from the plan. Change anything you did differently.</p>';
+      h += log.map(function (e, i) { var pl = vEx[i] || null; var plan = pl ? pl.sets + ' x ' + pl.reps + ', ' + pl.load + (pl.rest ? ', rest ' + pl.rest : '') : (vFin ? vFin.detail : '');
+        return '<div class="ex"><div class="nm">' + esc(e.n) + '</div><div class="pl">Plan: ' + esc(plan) + '</div><div class="grid3">' +
+        '<label class="f">Sets<input type="text" inputmode="numeric" data-ex="' + i + '" data-f="s" value="' + esc(e.s) + '"></label>' +
+        '<label class="f">Reps<input type="text" data-ex="' + i + '" data-f="r" value="' + esc(e.r) + '"></label>' +
+        '<label class="f">Weight or time<input type="text" data-ex="' + i + '" data-f="l" value="' + esc(e.l) + '"></label></div></div>'; }).join('');
+    }
   }
+  if (s.kind === 'strength' && P.gym && P.gym.info.length) h += '<details style="margin-top:8px"><summary>About Club Waipa and the home version</summary><ul class="clean small">' + P.gym.info.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + (P.gym.homeRule ? '<p class="small" style="margin:6px 0 0"><b>' + esc(P.gym.homeRule) + '</b></p>' : '') + '</ul></details>';
+  if (s.kind === 'strength' && P.rules && P.rules.length) h += '<details style="margin-top:8px"><summary>How to progress the weights</summary><ul class="clean small">' + P.rules.slice(0, 3).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></details>';
   return h + '</div>';
 }
 
@@ -131,16 +167,16 @@ function mealsCard(rec) {
 function numbersCard(info, rec) {
   var steps = ST.num(rec.steps), tgt = info.steps, pct = steps == null ? 0 : Math.min(100, Math.round(steps / tgt * 100));
   var water = ST.num(rec.water), sleep = ST.num(rec.sleep);
-  var h = '<div class="card"><h2>Steps</h2><label class="f" style="margin:0"><span class="small">Steps today (target ' + tgt.toLocaleString('en-NZ') + ')</span><input type="number" inputmode="numeric" min="0" max="99999" id="steps" placeholder="From your phone" value="' + (steps == null ? '' : steps) + '"></label>' +
+  var h = '<div class="card"><h2>Steps</h2><label class="f" style="margin:0"><span class="small">Steps today (minimum ' + tgt.toLocaleString('en-NZ') + ')</span><input type="number" inputmode="numeric" min="0" max="99999" id="steps" placeholder="From your phone" value="' + (steps == null ? '' : steps) + '"></label>' +
     '<div class="bar"><i id="stepbar" style="width:' + pct + '%"></i></div><div class="small muted" id="steptxt" style="margin-top:4px">' + stepText(steps, tgt) + '</div></div>';
   h += '<div class="card"><h2>Water</h2><div class="stepper"><button data-act="water-" aria-label="One less glass">&minus;</button><div class="v">' + (water == null ? 0 : water) + '<small>glasses, about 8 a day</small></div><button data-act="water+" aria-label="One more glass">+</button></div></div>';
   h += '<div class="card"><h2>Sleep</h2><div class="stepper"><button data-act="sleep-" aria-label="Half an hour less">&minus;</button><div class="v">' + (sleep == null ? '-' : sleep) + '<small>hours, aim for 8 to 9</small></div><button data-act="sleep+" aria-label="Half an hour more">+</button></div></div>';
   return h;
 }
 function stepText(steps, tgt) {
-  if (steps == null) return 'Every step counts.';
-  if (steps >= tgt) return 'Target reached, nice work.';
-  return Math.max(0, tgt - steps).toLocaleString('en-NZ') + ' to go. Even a short walk helps.';
+  if (steps == null) return 'Every step counts, and runs count toward your minimum.';
+  if (steps >= tgt) return 'Minimum reached, nice work. Anything more is a bonus.';
+  return Math.max(0, tgt - steps).toLocaleString('en-NZ') + ' to go to reach your minimum. A walk after dinner does it.';
 }
 
 function checkinCard(d) {
@@ -161,32 +197,50 @@ function viewWeek() {
   var r = range(), ii = ST.info(r.max), w = ii.state === 'in' ? ii.week : (ii.state === 'after' ? P.weeks.length : 1);
   if (tabState.week == null) tabState.week = w;
   var n = tabState.week, wk = P.weeks[n - 1], st = ST.weekStats(S, n, TODAY);
-  var h = '<div class="datebar"><button class="nav" data-act="wprev"' + (n <= 1 ? ' disabled' : '') + ' aria-label="Previous week">&#8249;</button><div class="t"><b>Week ' + n + '</b><span class="small muted">' + esc(wk.phase) + ' · ' + wk.steps.toLocaleString('en-NZ') + ' steps a day</span></div><button class="nav" data-act="wnext"' + (n >= P.weeks.length ? ' disabled' : '') + ' aria-label="Next week">&#8250;</button></div>';
+  var h = '<div class="datebar"><button class="nav" data-act="wprev"' + (n <= 1 ? ' disabled' : '') + ' aria-label="Previous week">&#8249;</button><div class="t"><b>Week ' + n + '</b><span class="small muted">' + esc(wk.phase) + '<br>Steps minimum ' + wk.steps.toLocaleString('en-NZ') + ' every day</span></div><button class="nav" data-act="wnext"' + (n >= P.weeks.length ? ' disabled' : '') + ' aria-label="Next week">&#8250;</button></div>';
   var bits = [];
   if (st.sessionsPlanned) bits.push(st.sessionsDone + ' of ' + st.sessionsPlanned + ' sessions');
   bits.push(st.onPlan + ' days with all 3 meals');
+  if (st.runKm) bits.push(fmtKm(st.runKm) + ' of ' + fmtKm(st.runKmPlanned) + ' km run');
   if (st.stepsAvg != null) bits.push('average ' + Math.round(st.stepsAvg).toLocaleString('en-NZ') + ' steps');
   h += '<div class="msg">' + (st.logged ? bits.join(' · ') : 'Nothing logged yet this week. A fresh page.') + '</div><div class="card" style="padding:4px 12px">';
   ST.weekDates(n).forEach(function (d) {
     var rec = S.daily[d], s = P.days[d], fut = d > TODAY, ok = !fut;
-    var sess = s ? (s.kind === 'optional' ? 'Optional cardio' : s.title) : 'Rest day, steps';
+    var sess = s ? s.short : 'Rest day', mn = (P.days[d] ? P.days[d].min : P.weeks[n - 1].steps);
     var dots = '';
     if (rec && ST.hasData(rec)) {
       dots = '<div class="dots">' + [['breakfast', 'B'], ['lunch', 'L'], ['dinner', 'D']].map(function (m) { return '<span class="dot2 ' + (rec[m[0]] === 'Y' ? 'y' : rec[m[0]] === 'N' ? 'n' : '') + '">' + m[1] + '</span>'; }).join('') +
         (s ? '<span class="dot2 ' + (rec.training === 'Y' ? 'y' : rec.training === 'N' ? 'n' : '') + '">T</span>' : '') + '</div>';
     }
-    h += '<button class="day' + (fut ? ' future' : '') + '" data-act="goday" data-d="' + d + '"' + (ok ? '' : ' disabled') + '><span class="d">' + ST.label(d).replace(/ \d+ .*/, '') + ' ' + ST.parse(d).getDate() + '</span><span class="s">' + esc(sess) + (rec && ST.num(rec.steps) != null ? '<br>' + (+rec.steps).toLocaleString('en-NZ') + ' steps' : '') + '</span>' + dots + '</button>';
+    h += '<button class="day' + (fut ? ' future' : '') + '" data-act="goday" data-d="' + d + '"' + (ok ? '' : ' disabled') + '><span class="d">' + ST.label(d).replace(/ \d+ .*/, '') + ' ' + ST.parse(d).getDate() + '</span><span class="s">' + esc(sess) + '<br>' + (rec && ST.num(rec.steps) != null ? (+rec.steps).toLocaleString('en-NZ') + ' steps, ' : '') + 'min ' + mn.toLocaleString('en-NZ') + '</span>' + dots + '</button>';
   });
   h += '</div><p class="tiny muted" style="text-align:center">B L D meals, T training. Green means done. Tap a day to fill it in.</p>';
   return h;
 }
 
+function ingRow(x) {
+  return '<div class="ing' + (x.hi ? ' hi' : '') + '"><div class="nm"><span>' + esc(x.n) + '</span><small>' + esc(x.amt) + (x.hi ? ' · oil, sauce or spread' : '') + '</small></div><div class="nu"><b>' + x.kcal + '</b> kcal<small>' + x.pro.toFixed(1) + ' g protein</small></div></div>';
+}
+function mealOpt(o, open) {
+  return '<details class="mopt"' + (open ? ' open' : '') + '><summary><span class="t">' + esc(o.id) + '. ' + esc(o.name) + '</span><span class="k">' + o.kcal + ' kcal</span></summary>' + o.ing.map(ingRow).join('') +
+    '<div class="ing tot"><div class="nm"><span>Meal total</span></div><div class="nu"><b>' + o.kcal + '</b> kcal<small>' + o.pro.toFixed(1) + ' g protein</small></div></div></details>';
+}
 function viewMeals() {
-  var h = '<div class="card hero"><h1>The menu</h1><p class="small" style="margin:6px 0 0">Three meals a day, pick one option for each. Fill half your plate with veg at lunch and dinner. No food is banned.</p></div>';
-  MEALS.forEach(function (m) {
-    h += '<div class="card"><h2>' + m[1] + '</h2>' + (P.meals[m[0]] || []).map(function (o) { return '<div class="opt"><b>' + esc(o.id) + '. ' + esc(o.name) + '</b>' + esc(o.what) + '</div>'; }).join('') + '</div>';
+  var h = '<div class="card hero"><h1>The menu</h1><p class="small" style="margin:6px 0 0">Three meals a day, pick one option for each. Tap a meal to see every ingredient with its amount, calories and protein. Fill half your plate with veg at lunch and dinner. No food is banned.</p></div>';
+  MEALS.forEach(function (m, mi) {
+    h += '<div class="card"><h2>' + m[1] + '</h2>' + (P.meals[m[0]] || []).map(function (o, oi) { return mealOpt(o, mi === 0 && oi === 0); }).join('') + '</div>';
   });
+  if (P.dayAdds) h += '<div class="card"><h2>How the day adds up</h2><table class="adds"><tr><th></th><th>kcal</th><th>Protein</th></tr>' + P.dayAdds.rows.map(function (r, i) { return '<tr' + (/total/i.test(r[0]) ? ' class="tt"' : '') + '><td>' + esc(r[0]) + '</td><td>' + esc(r[1]) + '</td><td>' + esc(r[2]) + '</td></tr>'; }).join('') + '</table>' + (P.dayAdds.note ? '<p class="small muted" style="margin:8px 0 0">' + esc(P.dayAdds.note) + '</p>' : '') + '</div>';
   if (P.optionalSnack) h += '<div class="card"><h2>Hungry between meals?</h2><p class="small" style="margin:0">Have ' + esc(P.optionalSnack) + '. Not needed, just fine.</p></div>';
+  if (P.eye) {
+    h += '<div class="card" id="eye"><h2>Calorie eye-opener</h2><p class="small muted" style="margin:0 0 6px">' + esc(P.eye.intro) + '</p>';
+    P.eye.groups.forEach(function (g, gi) {
+      h += '<details class="eg"' + (gi === 0 ? ' open' : '') + '><summary>' + esc(g.title) + '</summary>' + g.rows.map(function (r) {
+        return '<div class="ey"><div class="top2"><span class="f">' + esc(r.food) + '<small>' + esc(r.portion) + '</small></span><b>' + esc(r.kcal) + ' kcal</b></div>' + (r.swap ? '<div class="sw">Swap: ' + esc(r.swap) + ' (' + esc(r.swapKcal) + ' kcal)</div>' : '') + '</div>';
+      }).join('') + '</details>';
+    });
+    h += (P.eye.sources ? '<p class="tiny muted" style="margin:8px 0 0">' + esc(P.eye.sources) + '</p>' : '') + '</div>';
+  }
   h += '<div class="card"><h2>Treat day</h2><p class="small" style="margin:0">' + esc(P.treat.charAt(0).toUpperCase() + P.treat.slice(1)) + '</p></div>';
   if (P.shopping.length) h += '<div class="card"><details><summary>Weekly shopping list</summary><table>' + P.shopping.map(function (i) { return '<tr><td>' + esc(i.food) + '</td><td>' + esc(i.amount) + '</td></tr>'; }).join('') + '</table></details></div>';
   return h;
@@ -198,6 +252,11 @@ function viewProgress() {
   var wsum = ST.weekStats(S, Math.min(wk, 12), TODAY);
   var h = '<div class="card hero"><div class="row"><h1>Your journey</h1><span class="small">Day ' + n + ' of ' + (P.meta.weeks * 7) + '</span></div><div class="bar" style="background:rgba(255,255,255,.3)"><i style="width:' + Math.round(n / (P.meta.weeks * 7) * 100) + '%;background:#fff"></i></div></div>';
   h += '<div class="chips"><div class="chip"><b>' + st.checkin + '</b><span>days checked in</span></div><div class="chip"><b>' + st.onPlan + '</b><span>days on plan in a row</span></div><div class="chip"><b>' + wsum.sessionsDone + '/' + (wsum.sessionsPlanned || 3) + '</b><span>sessions this week</span></div></div>';
+  var rl = ST.runs(S), longest = 0, totalKm = 0, bestPace = null; rl.forEach(function (x) { if (x.km) { totalKm += x.km; if (x.km > longest) longest = x.km; } if (x.pace && (bestPace == null || x.pace < bestPace)) bestPace = x.pace; });
+  h += '<div class="card"><h2>Running</h2><div class="row small"><span>Longest run</span><b>' + fmtKm(longest) + ' km of 5</b></div><div class="bar"><i style="width:' + Math.min(100, Math.round(longest / 5 * 100)) + '%"></i></div>' +
+    '<div class="row small" style="margin-top:8px"><span>Total so far</span><b>' + fmtKm(totalKm) + ' km</b></div>' + (bestPace != null ? '<div class="row small"><span>Fastest pace</span><b>' + esc(ST.fmtPace(bestPace)) + '</b></div>' : '') +
+    (rl.length ? '<table style="margin-top:8px"><tr><th>Run</th><th>km</th><th>Time</th><th>Pace</th></tr>' + rl.slice(-5).reverse().map(function (x) { return '<tr><td>' + ST.label(x.date) + '</td><td>' + (x.km == null ? '-' : fmtKm(x.km)) + '</td><td>' + (x.sec == null ? '-' : ST.fmtTime(x.sec)) + '</td><td>' + (x.pace == null ? '-' : ST.fmtPace(x.pace).replace(' min/km', '')) + '</td></tr>'; }).join('') + '</table><p class="tiny muted" style="margin:4px 0 0">Pace is min/km.</p>' : '<p class="small muted" style="margin:8px 0 0">Your runs show up here once you log them.</p>') +
+    (P.runGoal ? '<p class="small muted" style="margin:8px 0 0">' + esc(P.runGoal) + '</p>' : '') + '</div>';
   if (st.bestOnPlan > 1) h += '<p class="tiny muted" style="margin:-4px 0 10px;text-align:center">Your best run so far: ' + st.bestOnPlan + ' days on plan.</p>';
   var wt = ST.series(S, 'weekly', 'weight'), sw = cfgN('start_weight_kg'), lo = cfgN('phase1_target_low_kg'), hi = cfgN('phase1_target_high_kg'), goal = cfgN('goal_kg');
   var pts = wt.slice(); if (sw != null && !S.weekly[ST.add(ST.start, -1)]) pts.unshift({ date: ST.add(ST.start, -1), v: sw });
@@ -242,10 +301,22 @@ function render(keepScroll) {
 function setTrain(v) {
   var s = ST.info(cur).session, rec = day(cur);
   if (rec.training === v) { patch(cur, { training: '', session_json: '' }); return; }
-  var p = { training: v };
-  if (v === 'Y') p.session_json = JSON.stringify(s.ex.map(function (e) { return { n: e.name, s: e.sets, r: e.reps, l: e.load }; }));
-  else p.session_json = '';
+  var p = { training: v, session_json: '' };
+  if (v === 'Y') {
+    if (s.kind === 'run') p.session_json = JSON.stringify([{ n: 'Run', km: '', t: '', s: '1', r: '', l: '' }]);
+    else {
+      var home = ST.venue() === 'home' && s.home, ex = home ? s.home.ex : s.ex, fin = home ? s.home.fin : s.fin, tag = home ? { v: 'home' } : {};
+      var rows = ex.map(function (e) { return Object.assign({ n: e.name, s: e.sets, r: e.reps, l: e.load }, tag); });
+      if (fin) rows.push(Object.assign({ n: fin.name, s: '1', r: fin.minutes + ' min', l: fin.detail }, tag));
+      p.session_json = JSON.stringify(rows);
+    }
+  }
   patch(cur, p);
+}
+function setCircuit(v) {
+  var rec = day(cur), log = ST.session(rec).filter(function (e) { return e.n !== 'Optional circuit'; });
+  if (v === 'Y') log.push({ n: 'Optional circuit', s: '2', r: 'done', l: 'as planned' });
+  patch(cur, { session_json: JSON.stringify(log) });
 }
 function bump(field, delta, min, max, first) {
   var v = ST.num(day(cur)[field]); v = v == null ? first : Math.max(min, Math.min(max, Math.round((v + delta) * 2) / 2));
@@ -259,7 +330,9 @@ root.addEventListener('click', function (e) {
   if (a === 'wprev') { tabState.week--; render(); return; }
   if (a === 'wnext') { tabState.week++; render(); return; }
   if (a === 'goday') { cur = b.dataset.d; tab = 'today'; render(); return; }
-  if (a === 'train') setTrain(v);
+  if (a === 'venue') ST.setVenue(v);
+  else if (a === 'train') setTrain(v);
+  else if (a === 'circuit') setCircuit(v);
   else if (a.indexOf('meal-') === 0) { var k = a.slice(5); var o = {}; o[k] = day(cur)[k] === v ? '' : v; patch(cur, o); }
   else if (a === 'treat') patch(cur, { treat: day(cur).treat === v ? '' : v });
   else if (a === 'water+') bump('water', 1, 0, 30, 1);
@@ -278,6 +351,7 @@ root.addEventListener('click', function (e) {
 });
 root.addEventListener('toggle', function (e) { var d = e.target; if (d.dataset && d.dataset.meal) openMeal[d.dataset.meal] = d.open; }, true);
 root.addEventListener('input', function (e) {
+  if (e.target.id === 'run-km' || e.target.id === 'run-t') { var pp = ST.pace(document.getElementById('run-km').value, document.getElementById('run-t').value), pe = document.getElementById('pace'); if (pe && pp != null) pe.textContent = 'Pace ' + ST.fmtPace(pp); return; }
   if (e.target.id === 'steps') {
     var v = ST.num(e.target.value), tg = ST.info(cur).steps;
     document.getElementById('stepbar').style.width = (v == null ? 0 : Math.min(100, Math.round(v / tg * 100))) + '%';
@@ -287,11 +361,22 @@ root.addEventListener('input', function (e) {
 root.addEventListener('change', function (e) {
   var t = e.target, id = t.id;
   if (id === 'steps') { var v = ST.num(t.value); patch(cur, { steps: v == null ? '' : Math.max(0, Math.round(v)) }); refreshMsg(); }
+  else if (id === 'run-km' || id === 'run-t') saveRun();
   else if (t.dataset.ex != null) {
-    var rec = day(cur), log = ST.session(rec), i = +t.dataset.ex; if (!log[i]) return; log[i][t.dataset.f] = t.value.slice(0, 40); patch(cur, { session_json: JSON.stringify(log) });
+    var rec = day(cur), log = ST.session(rec), i = +t.dataset.ex; if (!log[i]) return; log[i][t.dataset.f] = t.value.slice(0, 80); patch(cur, { session_json: JSON.stringify(log) });
   }
   else if (id === 'ci-weight' || id === 'ci-waist' || id === 'ci-note') saveCheckin();
 });
+function saveRun() {
+  var rec = day(cur), log = ST.session(rec), i = ST.runIdx(log); if (i < 0) { log.unshift({ n: 'Run', km: '', t: '', s: '1', r: '', l: '' }); i = 0; }
+  var km = document.getElementById('run-km').value.trim().replace(',', '.'), t = document.getElementById('run-t').value.trim();
+  var kmOk = ST.parseKm(km) != null, tOk = ST.parseTime(t) != null, p = ST.pace(km, t), el = document.getElementById('pace');
+  log[i].km = kmOk ? String(ST.parseKm(km)) : ''; log[i].t = tOk ? ST.fmtTime(ST.parseTime(t)) : '';
+  log[i].r = kmOk ? log[i].km + ' km' : ''; log[i].l = tOk ? log[i].t + (p != null ? ' (' + ST.fmtPace(p) + ')' : '') : '';
+  patch(cur, { session_json: JSON.stringify(log) });
+  if (el) el.textContent = (km && !kmOk) || (t && !tOk) ? 'Check the numbers: distance like 3.2, time like 22:10' : (p != null ? 'Pace ' + ST.fmtPace(p) : 'Your pace shows here');
+  refreshMsg();
+}
 function refreshMsg() { var m = document.getElementById('msg'); if (m) m.textContent = dayMessage(cur, ST.info(cur), day(cur)); }
 function saveCheckin() {
   var ci = ST.checkin(cur); if (!ci) return;

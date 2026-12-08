@@ -30,7 +30,7 @@ ST.info = function (s) {
 };
 ST.checkin = function (s) { for (var i = 0; i < P.checkins.length; i++) if (P.checkins[i].date === s) return P.checkins[i]; return null; };
 ST.weekDates = function (w) { var a = []; for (var i = 0; i < 7; i++) a.push(ST.add(P.weeks[w - 1].start, i)); return a; };
-ST.plannedSession = function (s) { var d = P.days[s]; return d && (d.kind === 'strength' || d.kind === 'cardio'); };
+ST.plannedSession = function (s) { var d = P.days[s]; return !!d && (d.kind === 'strength' || d.kind === 'run'); };
 
 /* ---------- storage ---------- */
 function blank() { return { daily: {}, weekly: {}, waist: {}, dirty: {}, cfg: {}, conn: null, lastSync: 0, lastError: '' }; }
@@ -109,6 +109,39 @@ ST.allMeals = function (r) { return !!r && r.breakfast === 'Y' && r.lunch === 'Y
 ST.session = function (r) { try { return JSON.parse(r.session_json) || []; } catch (e) { return []; } };
 ST.num = function (v) { return v === '' || v == null || isNaN(+v) ? null : +v; };
 
+/* ---------- gym or home preference: a NEW key, so the existing keys stay as they are ---------- */
+ST.venue = function () { try { return localStorage.getItem('steady.venue') === 'home' ? 'home' : 'gym'; } catch (e) { return 'gym'; } };
+ST.setVenue = function (v) { try { localStorage.setItem('steady.venue', v === 'home' ? 'home' : 'gym'); } catch (e) {} };
+
+/* ---------- runs: a run is one entry {n:'Run', km, t, s, r, l} inside the day's session_json ---------- */
+ST.parseKm = function (v) { v = String(v == null ? '' : v).trim().replace(',', '.'); if (!/^\d{0,2}(\.\d{0,2})?$/.test(v) || v === '' || v === '.') return null; var k = parseFloat(v); return k > 0 && k <= 60 ? k : null; };
+ST.parseTime = function (v) {
+  v = String(v == null ? '' : v).trim(); if (!v) return null;
+  var p = v.split(':'); if (p.length > 3 || p.some(function (x) { return !/^\d{1,2}$/.test(x); })) return null;
+  var n = p.map(Number), sec;
+  if (p.length === 1) sec = n[0] * 60;
+  else if (p.length === 2) { if (n[1] > 59) return null; sec = n[0] * 60 + n[1]; }
+  else { if (n[1] > 59 || n[2] > 59) return null; sec = n[0] * 3600 + n[1] * 60 + n[2]; }
+  return sec > 0 ? sec : null;
+};
+ST.fmtTime = function (sec) { sec = Math.round(sec); var h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), x = sec % 60; return (h ? h + ':' + (m < 10 ? '0' : '') + m : m) + ':' + (x < 10 ? '0' : '') + x; };
+ST.pace = function (km, t) { var k = ST.parseKm(km), sec = ST.parseTime(t); if (k == null || sec == null) return null; return sec / k; };
+ST.fmtPace = function (spk) { if (spk == null) return ''; var m = Math.floor(spk / 60), x = Math.round(spk % 60); if (x === 60) { m++; x = 0; } return m + ':' + (x < 10 ? '0' : '') + x + ' min/km'; };
+ST.runIdx = function (log) { for (var i = 0; i < log.length; i++) if (log[i] && Object.prototype.hasOwnProperty.call(log[i], 'km')) return i; return -1; };
+ST.runOf = function (rec) {
+  if (!rec) return null; var log = ST.session(rec), i = ST.runIdx(log); if (i < 0) return null;
+  var km = ST.parseKm(log[i].km), sec = ST.parseTime(log[i].t);
+  return { km: km, sec: sec, pace: km != null && sec != null ? sec / km : null, kmRaw: log[i].km, tRaw: log[i].t };
+};
+ST.runs = function (D) {
+  return Object.keys(D.daily).sort().map(function (d) { var r = ST.runOf(D.daily[d]); return r && (r.km != null || r.sec != null) ? { date: d, km: r.km, sec: r.sec, pace: r.pace } : null; }).filter(Boolean);
+};
+ST.fmtLog = function (e) {
+  if (e && Object.prototype.hasOwnProperty.call(e, 'km')) { var k = ST.parseKm(e.km), sec = ST.parseTime(e.t), p = ST.pace(e.km, e.t); return 'Run ' + (k != null ? k + ' km' : 'distance not logged') + (sec != null ? ' in ' + ST.fmtTime(sec) : '') + (p != null ? ' (' + ST.fmtPace(p) + ')' : ''); }
+  return e.n + ' ' + e.s + ' x ' + e.r + (e.l ? ' (' + e.l + ')' : '');
+};
+
+
 /* ---------- stats (pure: take a data object D = {daily, weekly, waist}) ---------- */
 ST.streaks = function (D, today) {
   var d = today > ST.end ? ST.end : today;
@@ -124,7 +157,7 @@ ST.streaks = function (D, today) {
   return { checkin: checkin, onPlan: on, bestOnPlan: best };
 };
 ST.weekStats = function (D, w, today) {
-  var wk = P.weeks[w - 1], out = { week: w, phase: wk.phase, stepTarget: wk.steps, days: 0, logged: 0, onPlan: 0, sessionsPlanned: 0, sessionsDone: 0, stepsAvg: null, stepGoalDays: 0, waterAvg: null, sleepAvg: null, treats: 0, weight: null };
+  var wk = P.weeks[w - 1], out = { week: w, phase: wk.phase, stepTarget: wk.steps, days: 0, logged: 0, onPlan: 0, sessionsPlanned: 0, sessionsDone: 0, stepsAvg: null, stepGoalDays: 0, waterAvg: null, sleepAvg: null, treats: 0, weight: null, runKm: 0, runKmPlanned: wk.runKm || 0, runs: 0 };
   var st = [], wa = [], sl = [];
   ST.weekDates(w).forEach(function (s) {
     if (ST.diff(s, today) > 0) return;
@@ -139,6 +172,7 @@ ST.weekStats = function (D, w, today) {
     if (ST.num(r.water) != null) wa.push(+r.water);
     if (ST.num(r.sleep) != null) sl.push(+r.sleep);
     if (r.treat === 'Y') out.treats++;
+    var ru = ST.runOf(r); if (ru && ru.km != null) { out.runKm += ru.km; out.runs++; }
   });
   var avg = function (a) { return a.length ? a.reduce(function (x, y) { return x + y; }, 0) / a.length : null; };
   out.stepsAvg = avg(st); out.waterAvg = avg(wa); out.sleepAvg = avg(sl);
